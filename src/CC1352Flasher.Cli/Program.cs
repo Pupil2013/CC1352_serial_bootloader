@@ -25,7 +25,7 @@ for (int i = 1; i < args.Length; i++)
     var a = args[i];
     if (a.StartsWith('-'))
     {
-        bool hasValue = a is "-p" or "-b" or "--erase" or "--base" or "--retain" or "--ieee" or "--ble" or "--timeout" or "--set-ieee";
+        bool hasValue = a is "-p" or "-b" or "--erase" or "--base" or "--retain" or "--ieee" or "--ble" or "--timeout" or "--set-ieee" or "--bl-pin";
         opts[a] = hasValue && i + 1 < args.Length ? args[++i] : null;
     }
     else pos.Add(a);
@@ -38,6 +38,8 @@ bool trace = opts.ContainsKey("--trace");
 using var session = new DeviceSession();
 session.Settings.TraceIo = trace;
 if (opts.GetValueOrDefault("--timeout") is { } to) session.Settings.AckTimeoutMs = int.Parse(to);
+if (opts.GetValueOrDefault("--bl-pin") is { } bp) session.Settings.BlPin = byte.Parse(bp);
+if (opts.ContainsKey("--bl-high")) session.Settings.BlLevelHigh = true;
 session.Log = (l, m) => Print(l, m);
 var ctx = new OpContext(CancellationToken.None, ReportProgress, Print);
 
@@ -225,6 +227,7 @@ static void PrintUsage()
           reset   -p COM12                              复位运行应用
 
         通用：--no-entry 不用 DTR/RTS 进入 BSL；--stay 结束后不复位；--trace 打印收发数据
+              --bl-pin 15 后门引脚 DIO（默认 15）；--bl-high 后门高电平有效（默认低电平），--fix-bl 按此修正
         """);
 }
 

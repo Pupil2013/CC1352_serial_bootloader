@@ -463,8 +463,12 @@ internal sealed partial class MainForm
 
         var warn = Ui.Callout(
             "CH340X 第 6 脚默认是 TNOW（RS-485 收发方向控制），只有在该脚外接约 4.7 kΩ 下拉电阻到 GND 时才工作在 DTR# 模式。" +
-            "若 RESET 正常而始终无法进入 BSL，请首先检查此电阻；另外确认固件 ccfg.c 已启用 DIO15 低电平后门（空片无需）。",
+            "若 RESET 正常而始终无法进入 BSL，请首先检查此电阻；另外确认固件 ccfg.c 已启用与上方“后门引脚”一致的 Bootloader 后门（空片无需）。",
             Theme.WarningSoft, Color.FromArgb(146, 64, 14), 680);
+
+        // 后门引脚/电平修改后立即生效（烧录页的“自动修正 BL 配置”随之更新），无需先点保存
+        _numSetPin.ValueChanged += (_, _) => OnBlTargetChanged();
+        _cboSetLevel.SelectedIndexChanged += (_, _) => OnBlTargetChanged();
 
         btnRstLow.Click += (_, _) => ManualPin(() => _session.AssertReset(true), "RESET 拉低");
         btnRstHigh.Click += (_, _) => ManualPin(() => _session.AssertReset(false), "RESET 释放");
@@ -484,7 +488,8 @@ internal sealed partial class MainForm
             _settings.Session = new SessionSettings();
             _session.Settings = _settings.Session;
             LoadSessionSettingsToUi();
-            Log(LogLevel.Info, "已恢复默认设置：RTS→RESET，DTR→DIO15 低有效。");
+            var d = _settings.Session;
+            Log(LogLevel.Info, $"已恢复默认设置：{d.ResetLine}→RESET，{d.BootLine}→{BlTargetText(d)}。");
         };
 
         return NewPage(VStack(
@@ -559,6 +564,7 @@ internal sealed partial class MainForm
     private void LoadSessionSettingsToUi()
     {
         var ss = _settings.Session;
+        _loadingSessionUi = true;
         _cboResetLine.SelectedItem = ss.ResetLine.ToString();
         _cboBootLine.SelectedItem = ss.BootLine.ToString();
         _chkResetInv.Checked = ss.ResetInvert;
@@ -570,7 +576,9 @@ internal sealed partial class MainForm
         _numAck.Value = Math.Clamp(ss.AckTimeoutMs, (int)_numAck.Minimum, (int)_numAck.Maximum);
         _chkReleaseBoot.Checked = ss.ReleaseBootAfterSync;
         _chkTrace.Checked = ss.TraceIo;
+        _loadingSessionUi = false;
         UpdateFixBlText();
+        if (_image != null) ShowImageInfo(_image);
     }
 
     private void ApplySettingsFromUi()
@@ -616,10 +624,27 @@ internal sealed partial class MainForm
         _settings.Save();
     }
 
+    private static string BlTargetText(SessionSettings ss) => $"DIO{ss.BlPin} {(ss.BlLevelHigh ? "高" : "低")}电平有效";
+
     private void UpdateFixBlText()
     {
+        _chkFixBl.Text = $"自动修正 BL 配置为 {BlTargetText(_settings.Session)}（防锁死）";
+    }
+
+    private bool _loadingSessionUi;
+
+    private void OnBlTargetChanged()
+    {
+        if (_loadingSessionUi) return;
         var ss = _settings.Session;
-        _chkFixBl.Text = $"自动修正 BL 配置为 DIO{ss.BlPin} {(ss.BlLevelHigh ? "高" : "低")}电平有效（防锁死）";
+        byte pin = (byte)_numSetPin.Value;
+        bool high = _cboSetLevel.SelectedIndex == 1;
+        if (ss.BlPin == pin && ss.BlLevelHigh == high) return;
+        ss.BlPin = pin;
+        ss.BlLevelHigh = high;
+        UpdateFixBlText();
+        if (_image != null) ShowImageInfo(_image);   // 镜像 BL 与设置是否一致的提示
+        UpdateDeviceInfo();    // 设备卡片中 BL 状态颜色
     }
 
     private EraseMode CurrentEraseMode =>

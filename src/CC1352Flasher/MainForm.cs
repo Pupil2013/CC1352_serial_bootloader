@@ -92,7 +92,7 @@ internal sealed partial class MainForm : Form
         RefreshPorts(_settings.Port);
         UpdateDeviceInfo();
         UpdateState();
-        Log(LogLevel.Info, "CC1352 串口烧录工具已启动。引脚：RTS→RESET，DTR→DIO15（低有效），可在“设置”中修改。");
+        Log(LogLevel.Info, $"CC1352 串口烧录工具已启动。引脚：{_settings.Session.ResetLine}→RESET，{_settings.Session.BootLine}→{BlTargetText(_settings.Session)}，可在“设置”中修改。");
     }
 
     // ================================================================ 布局
