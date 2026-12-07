@@ -1,0 +1,73 @@
+name: Build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # 发布 Release 需要
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: 计算版本号
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") { $full = "${{ github.ref_name }}".TrimStart('v') }
+          else { $full = "0.0.${{ github.run_number }}" }
+          $num = $full -replace '[-+].*$', ''
+          "full=$full" >> $env:GITHUB_OUTPUT
+          "num=$num"   >> $env:GITHUB_OUTPUT
+
+      - name: 编译
+        run: dotnet build CC1352Flasher.sln -c Release -p:Version=${{ steps.ver.outputs.num }}
+
+      - name: 自检
+        run: dotnet run --project tests/CC1352Flasher.SelfTest -c Release --no-build
+
+      - name: 发布
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.full }}"
+          $common = @("-c", "Release", "-r", "win-x64",
+                      "-p:PublishSingleFile=true", "-p:DebugType=None",
+                      "-p:Version=${{ steps.ver.outputs.num }}", "-p:InformationalVersion=$v",
+                      "-p:UpdateRepository=${{ github.repository }}")
+          $sc = @("--self-contained", "true", "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:EnableCompressionInSingleFile=true")
+
+          # 标准版：需要 .NET 9 桌面运行时，体积小
+          dotnet publish src/CC1352Flasher     @common --self-contained false -p:PublishFlavor=fd -o out/fd
+          dotnet publish src/CC1352Flasher.Cli @common --self-contained false -o out/fd
+          # 独立版：自带运行时，免安装
+          dotnet publish src/CC1352Flasher     @common @sc -p:PublishFlavor=sc -o out/sc
+          dotnet publish src/CC1352Flasher.Cli @common @sc -o out/sc
+
+          Copy-Item README.md out/fd, out/sc
+          New-Item -ItemType Directory dist -Force | Out-Null
+          Compress-Archive out/fd/* "dist/CC1352Flasher-v$v-win-x64.zip"
+          Compress-Archive out/sc/* "dist/CC1352Flasher-v$v-win-x64-standalone.zip"
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CC1352Flasher-v${{ steps.ver.outputs.full }}
+          path: dist/*.zip
+
+      - name: 创建 Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

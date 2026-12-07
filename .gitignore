@@ -1,0 +1,22 @@
+# 编译输出
+bin/
+obj/
+publish/
+publish-sc/
+out/
+dist/
+*.user
+.vs/
+.vscode/
+
+# 运行时生成（含设备与生产数据，不要提交）
+settings.json
+burn_log.csv
+*.progress.csv
+*.log
+
+# 芯片固件备份（私有）
+backup/
+
+# TI 参考实现（体积大，含第三方二进制）
+REFERENCE/
