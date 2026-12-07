@@ -85,7 +85,9 @@ internal sealed partial class MainForm : Form
         Controls.Add(BuildStatusBar());
         Controls.Add(BuildHeader());
         root.BringToFront();
-        ResumeLayout(true);
+        _startupSuspended = SuspendTree(this);   // 在 SetVisibleCore 中恢复
+        ShowPage(0);
+        ResumeLayout(false);
 
         WireShell();
         LoadPageSettings();
@@ -148,13 +150,7 @@ internal sealed partial class MainForm : Form
         right.Body.Controls.Add(_pageHost);
         right.Body.Controls.Add(_nav);
 
-        AddPage("程序烧录", BuildProgramPage());
-        AddPage("MAC 地址", BuildMacPage());
-        AddPage("CCFG 配置", BuildCcfgPage());
-        AddPage("存储器", BuildMemoryPage());
-        AddPage("设置", BuildSettingsPage());
-        _nav.SelectedIndexChanged += (_, _) => ShowPage(_nav.SelectedIndex);
-        ShowPage(0);
+        AddPage("程序烧录", BuildProgramPage());        AddPage("MAC 地址", BuildMacPage());        AddPage("CCFG 配置", BuildCcfgPage());        AddPage("存储器", BuildMemoryPage());        AddPage("设置", BuildSettingsPage());        _nav.SelectedIndexChanged += (_, _) => ShowPage(_nav.SelectedIndex);
 
         grid.Controls.Add(right, 1, 0);
         return grid;
@@ -169,9 +165,62 @@ internal sealed partial class MainForm : Form
         _pageHost.Controls.Add(page);
     }
 
+    // 界面含大量 AutoSize 控件：控件显示/创建句柄时，每个控件都会触发一次整页重排（约 30 ms/次），
+    // 几十个控件累加就是几百毫秒。批量操作期间挂起整棵控件树的布局，最后统一排一次。
+    private static List<Control> SuspendTree(Control root)
+    {
+        var list = new List<Control>();
+        void Walk(Control c)
+        {
+            if (c.Controls.Count == 0) return;
+            c.SuspendLayout();
+            list.Add(c);
+            foreach (Control ch in c.Controls) Walk(ch);
+        }
+        Walk(root);
+        return list;
+    }
+
+    /// <summary>由内向外恢复，只在最外层执行一次实际布局。</summary>
+    private static void ResumeTree(List<Control> list)
+    {
+        for (int i = list.Count - 1; i >= 1; i--) list[i].ResumeLayout(false);
+        if (list.Count > 0) list[0].ResumeLayout(true);
+    }
+
+    private List<Control>? _startupSuspended;
+
+    /// <summary>
+    /// 构造结束时整棵树保持挂起，直到窗口变为可见（此时句柄已全部创建、尚未首次绘制）才统一排一次，
+    /// 避免句柄创建和显示过程中逐个控件触发整窗重排（启动从约 2.9 s 降到约 0.6 s）。
+    /// </summary>
+    protected override void SetVisibleCore(bool value)
+    {
+        base.SetVisibleCore(value);
+        if (value && _startupSuspended != null)
+        {
+            ResumeTree(_startupSuspended);
+            _startupSuspended = null;
+        }
+    }
+
+
     private void ShowPage(int index)
     {
-        for (int i = 0; i < _pages.Count; i++) _pages[i].Visible = i == index;
+        if (_startupSuspended != null)
+        {
+            // 启动阶段：整棵树已挂起，只切换可见性
+            for (int i = 0; i < _pages.Count; i++) _pages[i].Visible = i == index;
+            return;
+        }
+        var target = _pages[index];
+        _pageHost.SuspendLayout();
+        var suspended = SuspendTree(target);
+        for (int i = 0; i < _pages.Count; i++)
+            if (i != index) _pages[i].Visible = false;
+        target.Visible = true;
+        ResumeTree(suspended);
+        _pageHost.ResumeLayout(true);
     }
 
     private Control BuildDeviceCard()

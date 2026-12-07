@@ -55,7 +55,9 @@ internal sealed partial class MainForm
     {
         var t = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, BackColor = Theme.Card };
         t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        t.SuspendLayout();
         foreach (var i in items) t.Controls.Add(i);
+        t.ResumeLayout(false);
         return t;
     }
 
